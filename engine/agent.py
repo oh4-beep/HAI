@@ -16,13 +16,11 @@ from engine.session import load_session, save_session
 from engine.tools import list_dir, run_python
 from engine.workspace import ProjectWorkspace, sanitize_path
 
-# Import the new HAI-2.0 pipeline components
-from synth.model import SpecSynthesizer
-from planner.model import CompositionPlanner
-from stitcher.compose import compose
-from stitcher.schema import Recipe, RecipeStep
+from synth.spec_model import SpecSynthesizer
+from planner.composition_model import CompositionPlanner  
+from stitcher.compose import Stitcher
 from refiner.mcts import MCTSRefiner
-from refiner.evaluator import ExecutionEvaluator
+from forge.index import PatternIndex
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -31,14 +29,13 @@ class AgentResult:
     file_path: Path | None = None
     code: str = ""
     action: str = ""
+    score: float = 0.0
+    files: list[str] = None
+    workspace: str = ""
 
 _workspace: ProjectWorkspace | None = None
 _last_file: Path | None = None
-
-# Global pipeline components
-_synth: SpecSynthesizer | None = None
-_planner: CompositionPlanner | None = None
-_refiner: MCTSRefiner | None = None
+_hai_agent = None
 
 def get_workspace() -> ProjectWorkspace:
     global _workspace
@@ -50,42 +47,93 @@ def set_workspace(ws: ProjectWorkspace) -> None:
     global _workspace
     _workspace = ws
 
-def init_pipeline():
-    """Initialize the HAI-2.0 pipeline components."""
-    global _synth, _planner, _refiner
+class HAIAgent:
+    """
+    Real HAI-2.0 pipeline:
+    prompt → spec → recipe → stitch → verify → MCTS refine → done
+    """
     
-    if _synth is None:
-        logger.info("Initializing Spec Synthesizer...")
+    def __init__(self, model_path: str = "Qwen/Qwen2.5-Coder-1.5B-Instruct", library_db: str = "forge/library.db"):
+        print("Loading HAI-2.0...")
         try:
-            _synth = SpecSynthesizer()
-            _synth.load()
+            from mlx_lm import load
+            self.model, self.tokenizer = load(model_path)
+            self.mlx_available = True
         except ImportError:
-            logger.warning("SpecSynthesizer failed to load (MLX not installed?)")
-            _synth = None
+            print("MLX not installed. Run: python download_model.py")
+            self.mlx_available = False
+            self.model = None
+            self.tokenizer = None
+            
+        # Ensure the library DB directory exists
+        Path(library_db).parent.mkdir(parents=True, exist_ok=True)
         
-    if _planner is None:
-        logger.info("Initializing Composition Planner...")
-        try:
-            _planner = CompositionPlanner()
-            _planner.load()
-        except ImportError:
-            logger.warning("CompositionPlanner failed to load (MLX not installed?)")
-            _planner = None
+        self.index = PatternIndex(library_db)
+        self.synth = SpecSynthesizer(model=self.model, tokenizer=self.tokenizer)
+        self.planner = CompositionPlanner(self.model, self.tokenizer, self.index)
+        self.stitcher = Stitcher(self.index)
+        self.refiner = MCTSRefiner(self.index, self.stitcher)
+        print(f"Ready. Pattern library: {self.index.count()} verified patterns")
+    
+    async def handle(self, task: str, workspace: str) -> AgentResult:
+        if not self.mlx_available:
+            return AgentResult(
+                success=False,
+                message="MLX model not loaded. Run: python download_model.py",
+                action="create"
+            )
+            
+        print(f"\n[1/5] Synthesizing spec for: {task}")
+        spec = self.synth.synthesize(task)
+        print(f"      Generated {len(spec.acceptance_tests)} acceptance tests")
         
-    if _refiner is None:
-        logger.info("Initializing MCTS Refiner...")
-        # We need a mock stitcher for the evaluator
-        class MockStitcher:
-            def stitch(self, plan, output_dir):
-                pass
-                
-        evaluator = ExecutionEvaluator(MockStitcher())
-        _refiner = MCTSRefiner(evaluator=evaluator, num_simulations=10, max_depth=5)
+        print(f"\n[2/5] Planning composition...")
+        recipe = self.planner.plan(spec, task)
+        print(f"      Recipe: {len(recipe.get('files', []))} files")
+        
+        print(f"\n[3/5] Stitching code from patterns...")
+        code_files = self.stitcher.compose(recipe)
+        for path in code_files:
+            print(f"      → {path}")
+        
+        print(f"\n[4/5] Running acceptance tests...")
+        initial_score = self.refiner._evaluate(code_files, spec, workspace)
+        print(f"      Initial score: {initial_score:.1%}")
+        
+        if initial_score < 1.0:
+            print(f"\n[5/5] MCTS refinement (budget: 30s)...")
+            best_recipe, final_score = self.refiner.refine(
+                recipe, spec, workspace
+            )
+            code_files = self.stitcher.compose(best_recipe)
+            print(f"      Final score: {final_score:.1%}")
+        else:
+            final_score = initial_score
+            print(f"\n[5/5] All tests pass — no refinement needed ✓")
+        
+        # Write files to workspace
+        for path, content in code_files.items():
+            full_path = Path(workspace) / path
+            full_path.parent.mkdir(parents=True, exist_ok=True)
+            full_path.write_text(content)
+            
+        file_path = None
+        if code_files:
+            file_path = Path(workspace) / list(code_files.keys())[0]
+        
+        return AgentResult(
+            success=final_score > 0.8,
+            message=f"Successfully generated code. Final score: {final_score:.1%}",
+            file_path=file_path,
+            code=list(code_files.values())[0] if code_files else "",
+            action="create",
+            files=list(code_files.keys()),
+            score=final_score,
+            workspace=workspace
+        )
 
 async def _generate_web_app(query: str, ws: ProjectWorkspace) -> AgentResult:
     """Generate a single-file HTML/JS web app directly."""
-    # Since MLX might not be installed, we'll use a basic template or rule-based generation
-    # for web apps to avoid the MLX dependency.
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -120,100 +168,9 @@ async def _generate_web_app(query: str, ws: ProjectWorkspace) -> AgentResult:
         action="create"
     )
 
-async def run_hai2_pipeline(query: str, ws: ProjectWorkspace) -> AgentResult:
-    """Run the HAI-2.0 pipeline: Synth -> Planner -> Refiner -> Stitcher."""
-    
-    from engine.router import HAIRouter, TaskType
-    router = HAIRouter()
-    route = router.classify(query)
-    
-    if route.task_type == TaskType.WEB:
-        return await _generate_web_app(query, ws)
-        
-    init_pipeline()
-    
-    if _synth is None or _planner is None:
-        return AgentResult(
-            success=False,
-            message="MLX not installed. Run: python download_model.py",
-            action="create"
-        )
-
-    
-    logger.info(f"Running HAI-2.0 pipeline for query: {query}")
-    
-    # 1. Spec Synthesis
-    logger.info("Phase 1: Synthesizing Spec...")
-    spec = _synth.synthesize(query)
-    if "error" in spec:
-        return AgentResult(success=False, message=f"Failed to synthesize spec: {spec['error']}", action="create")
-        
-    logger.info(f"Synthesized Spec: {spec.get('name', 'Unknown')}")
-    
-    # 2. Composition Planning
-    logger.info("Phase 2: Planning Composition...")
-    # In a real implementation, we would get available patterns from the Forge
-    available_patterns = [
-        "fastapi_app_init", "fastapi_cors_middleware", "sqlite_db_setup",
-        "sqlalchemy_base", "db_dependency", "sqlalchemy_model_todo",
-        "pydantic_schema_todo", "crud_todo", "fastapi_routes_todo",
-        "fastapi_include_router", "create_tables"
-    ]
-    
-    plan_ids = _planner.plan(spec, available_patterns)
-    logger.info(f"Initial Plan: {plan_ids}")
-    
-    # 3. MCTS Refinement
-    logger.info("Phase 3: MCTS Refinement...")
-    initial_state = {
-        "plan": plan_ids,
-        "spec": spec
-    }
-    
-    refined_state = _refiner.refine(initial_state)
-    refined_plan_ids = refined_state.get("plan", plan_ids)
-    logger.info(f"Refined Plan: {refined_plan_ids}")
-    
-    # 4. Stitching
-    logger.info("Phase 4: Stitching Code...")
-    
-    # Convert plan IDs to Recipe
-    steps = []
-    for pid in refined_plan_ids:
-        # Try to extract slots from the spec if they exist
-        slots = {}
-        if "steps" in spec:
-            for step in spec["steps"]:
-                if step.get("pattern_id") == pid:
-                    slots = step.get("slots", {})
-                    break
-                    
-        steps.append(RecipeStep(pattern_id=pid, slots=slots))
-        
-    recipe = Recipe(name=spec.get("name", "Generated App"), steps=steps)
-    
-    try:
-        # Use the existing stitcher
-        output_dir = ws.root
-        compose(recipe, str(output_dir))
-        
-        return AgentResult(
-            success=True,
-            message=f"Successfully generated {recipe.name} using HAI-2.0 pipeline.\nPatterns used: {', '.join(refined_plan_ids)}",
-            file_path=ws.root / "main.py",
-            action="create"
-        )
-    except Exception as e:
-        logger.error(f"Stitching failed: {e}")
-        return AgentResult(
-            success=False,
-            message=f"Failed to stitch code: {e}",
-            action="create"
-        )
-
 async def handle(message: str) -> AgentResult:
     """Main agent entry — unified tool loop for create/fix/run."""
-    global _last_file
+    global _last_file, _hai_agent
 
     if is_blank_message(message):
         return AgentResult(success=False, message="", action="chat")
@@ -273,13 +230,23 @@ async def handle(message: str) -> AgentResult:
     else:
         text = message
 
-    # Use the new HAI-2.0 pipeline
-    turn = await run_hai2_pipeline(text, ws)
+    # Check if web task
+    from engine.router import HAIRouter, TaskType
+    router = HAIRouter()
+    route = router.classify(text)
+    
+    if route.task_type == TaskType.WEB:
+        turn = await _generate_web_app(text, ws)
+    else:
+        # Use the new HAI-2.0 pipeline
+        if _hai_agent is None:
+            _hai_agent = HAIAgent()
+        turn = await _hai_agent.handle(text, str(ws.root))
 
     if turn.file_path:
         _last_file = ws.rel_path(turn.file_path)
         if turn.success:
-            save_session(ws, turn.file_path, "swift" if is_swift_path(turn.file_path) else "python")
+            save_session(ws, str(turn.file_path), "swift" if is_swift_path(turn.file_path) else "python")
 
     return turn
 

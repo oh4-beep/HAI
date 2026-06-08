@@ -1,148 +1,189 @@
 import math
-import random
-from typing import List, Dict, Any, Tuple, Optional
-import copy
+import subprocess
+import tempfile
+import shutil
+from pathlib import Path
+from dataclasses import dataclass, field
+from synth.spec_model import FormalSpec
 
+@dataclass
 class MCTSNode:
-    def __init__(self, state: Dict[str, Any], parent=None, action=None):
-        self.state = state  # The current plan (list of patterns and slots)
-        self.parent = parent
-        self.action = action  # The action that led to this state
-        self.children = []
-        self.visits = 0
-        self.value = 0.0
-        self.is_terminal = False
-        self.untried_actions = self._get_legal_actions()
-        
-    def _get_legal_actions(self) -> List[Dict[str, Any]]:
-        """
-        Generate legal actions from the current state.
-        Actions could be:
-        1. Swap a pattern with a similar one
-        2. Adjust a slot value
-        3. Add a missing dependency pattern
-        4. Remove an unnecessary pattern
-        """
-        actions = []
-        plan = self.state.get("plan", [])
-        
-        # In a real implementation, we would query the Forge for similar patterns
-        # Here we generate some dummy actions for demonstration
-        for i, pattern_id in enumerate(plan):
-            # Swap action
-            actions.append({"type": "swap", "index": i, "new_pattern": f"{pattern_id}_alt"})
-            # Remove action
-            actions.append({"type": "remove", "index": i})
-            
-        # Add action
-        actions.append({"type": "add", "pattern": "generic_error_handler"})
-        
-        return actions
-        
-    def ucb1(self, exploration_weight: float = 1.414) -> float:
+    recipe: dict
+    code_files: dict           # {path: content}
+    test_results: dict         # {test_name: pass/fail}
+    score: float = 0.0
+    visits: int = 0
+    parent: object = None
+    children: list = field(default_factory=list)
+    
+    @property
+    def ucb1(self) -> float:
         if self.visits == 0:
             return float('inf')
-        
-        exploitation = self.value / self.visits
-        exploration = exploration_weight * math.sqrt(math.log(self.parent.visits) / self.visits)
-        return exploitation + exploration
+        exploit = self.score / self.visits
+        explore = math.sqrt(2 * math.log(self.parent.visits) / self.visits)
+        return exploit + explore
 
 class MCTSRefiner:
-    def __init__(self, evaluator, num_simulations: int = 50, max_depth: int = 10):
-        self.evaluator = evaluator
-        self.num_simulations = num_simulations
-        self.max_depth = max_depth
-        
-    def refine(self, initial_state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Monte Carlo Tree Search over the pattern repair space.
+    Each node = a different pattern composition.
+    Score = fraction of tests passing.
+    Search until all tests pass or budget exhausted.
+    """
+    
+    def __init__(self, pattern_index, stitcher, max_iterations=50, time_budget=30):
+        self.index = pattern_index
+        self.stitcher = stitcher
+        self.max_iterations = max_iterations
+        self.time_budget = time_budget  # seconds
+    
+    def refine(self, initial_recipe: dict, spec: FormalSpec, 
+               workspace: str) -> tuple[dict, float]:
         """
-        Run MCTS to refine the plan.
-        Returns the best found state.
+        Returns (best_recipe, best_score).
+        Score = fraction of spec tests passing.
         """
-        root = MCTSNode(state=initial_state)
-        best_state = initial_state
-        best_score = self.evaluator.evaluate(initial_state)
+        import time
+        start = time.time()
         
-        if best_score >= 1.0:
-            return best_state
-            
-        for _ in range(self.num_simulations):
-            node = self._tree_policy(root)
-            reward, final_state = self._default_policy(node)
-            self._backpropagate(node, reward)
-            
-            if reward > best_score:
-                best_score = reward
-                best_state = final_state
-                
-            if best_score >= 1.0:
+        # Evaluate initial recipe
+        initial_files = self.stitcher.compose(initial_recipe)
+        initial_score = self._evaluate(initial_files, spec, workspace)
+        
+        if initial_score == 1.0:
+            return initial_recipe, 1.0  # Already perfect
+        
+        root = MCTSNode(
+            recipe=initial_recipe,
+            code_files=initial_files,
+            test_results={},
+            score=initial_score,
+            visits=1
+        )
+        best_node = root
+        
+        for i in range(self.max_iterations):
+            if time.time() - start > self.time_budget:
                 break
+            
+            # Select
+            node = self._select(root)
+            
+            # Expand — generate repair candidates
+            repairs = self._propose_repairs(node, spec)
+            
+            for repair in repairs:
+                # Stitch the repair
+                new_files = self.stitcher.compose(repair)
+                score = self._evaluate(new_files, spec, workspace)
                 
-        return best_state
+                child = MCTSNode(
+                    recipe=repair,
+                    code_files=new_files,
+                    test_results={},
+                    score=score,
+                    visits=1,
+                    parent=node
+                )
+                node.children.append(child)
+                
+                if score > best_node.score:
+                    best_node = child
+                    print(f"  ↑ MCTS improved score: {score:.2f} "
+                          f"(iteration {i+1})")
+                
+                if score == 1.0:
+                    return repair, 1.0  # Perfect score, stop
+            
+            # Backpropagate
+            self._backpropagate(node, max(c.score for c in node.children))
         
-    def _tree_policy(self, node: MCTSNode) -> MCTSNode:
-        """Select or expand a node."""
-        while not node.is_terminal:
-            if node.untried_actions:
-                return self._expand(node)
-            else:
-                if not node.children:
-                    node.is_terminal = True
-                    return node
-                # Select best child using UCB1
-                node = max(node.children, key=lambda c: c.ucb1())
+        return best_node.recipe, best_node.score
+    
+    def _evaluate(self, code_files: dict, spec: FormalSpec, 
+                  workspace: str) -> float:
+        """Run spec acceptance tests. Return fraction passing."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Write code files
+            for path, content in code_files.items():
+                full_path = Path(tmpdir) / path
+                full_path.parent.mkdir(parents=True, exist_ok=True)
+                full_path.write_text(content)
+            
+            # Write acceptance tests
+            test_file = Path(tmpdir) / "test_acceptance.py"
+            test_content = "\n\n".join(spec.acceptance_tests)
+            test_file.write_text(test_content)
+            
+            # Install dependencies
+            subprocess.run(
+                ["uv", "pip", "install"] + spec.constraints,
+                capture_output=True, cwd=tmpdir
+            )
+            
+            # Run tests
+            result = subprocess.run(
+                ["python", "-m", "pytest", str(test_file), 
+                 "--tb=no", "-q", "--timeout=10"],
+                capture_output=True, text=True, 
+                timeout=60, cwd=tmpdir
+            )
+            
+            # Parse results
+            output = result.stdout
+            if "passed" in output:
+                import re
+                match = re.search(r'(\d+) passed', output)
+                total_match = re.search(r'(\d+) passed.*?(\d+) failed', output)
+                passed = int(match.group(1)) if match else 0
+                failed = int(total_match.group(2)) if total_match else 0
+                total = passed + failed
+                return passed / total if total > 0 else 0.0
+            return 0.0
+    
+    def _propose_repairs(self, node: MCTSNode, 
+                         spec: FormalSpec) -> list[dict]:
+        """Generate 5 repair candidates via pattern swaps."""
+        repairs = []
+        recipe = node.recipe
+        
+        for file_spec in recipe.get("files", []):
+            for i, pattern_use in enumerate(file_spec.get("patterns", [])):
+                # Find similar patterns to swap in
+                similar = self.index.search(
+                    pattern_use["id"].replace("_", " "), 
+                    top_k=5
+                )
+                for alt in similar:
+                    if alt.id != pattern_use["id"]:
+                        new_recipe = self._swap_pattern(
+                            recipe, file_spec["path"], i, alt
+                        )
+                        repairs.append(new_recipe)
+                        if len(repairs) >= 5:
+                            return repairs
+        return repairs
+    
+    def _select(self, node: MCTSNode) -> MCTSNode:
+        """UCB1 selection."""
+        while node.children:
+            node = max(node.children, key=lambda n: n.ucb1)
         return node
-        
-    def _expand(self, node: MCTSNode) -> MCTSNode:
-        """Expand the node by trying an untried action."""
-        action = node.untried_actions.pop(random.randrange(len(node.untried_actions)))
-        next_state = self._apply_action(node.state, action)
-        child = MCTSNode(state=next_state, parent=node, action=action)
-        node.children.append(child)
-        return child
-        
-    def _default_policy(self, node: MCTSNode) -> Tuple[float, Dict[str, Any]]:
-        """Simulate from the node to a terminal state and return the reward."""
-        current_state = copy.deepcopy(node.state)
-        depth = 0
-        
-        while depth < self.max_depth:
-            score = self.evaluator.evaluate(current_state)
-            if score >= 1.0:
-                return score, current_state
-                
-            # Random action
-            dummy_node = MCTSNode(state=current_state)
-            actions = dummy_node.untried_actions
-            if not actions:
-                break
-                
-            action = random.choice(actions)
-            current_state = self._apply_action(current_state, action)
-            depth += 1
-            
-        final_score = self.evaluator.evaluate(current_state)
-        return final_score, current_state
-        
-    def _backpropagate(self, node: MCTSNode, reward: float):
-        """Backpropagate the reward up the tree."""
-        while node is not None:
+    
+    def _backpropagate(self, node: MCTSNode, score: float):
+        while node:
             node.visits += 1
-            node.value += reward
+            node.score = max(node.score, score)
             node = node.parent
-            
-    def _apply_action(self, state: Dict[str, Any], action: Dict[str, Any]) -> Dict[str, Any]:
-        """Apply an action to the state to generate a new state."""
-        new_state = copy.deepcopy(state)
-        plan = new_state.get("plan", [])
-        
-        if action["type"] == "swap":
-            if 0 <= action["index"] < len(plan):
-                plan[action["index"]] = action["new_pattern"]
-        elif action["type"] == "remove":
-            if 0 <= action["index"] < len(plan):
-                plan.pop(action["index"])
-        elif action["type"] == "add":
-            plan.append(action["pattern"])
-            
-        new_state["plan"] = plan
-        return new_state
+    
+    def _swap_pattern(self, recipe, file_path, pattern_idx, new_pattern):
+        import copy
+        new_recipe = copy.deepcopy(recipe)
+        for f in new_recipe["files"]:
+            if f["path"] == file_path:
+                f["patterns"][pattern_idx] = {
+                    "id": new_pattern.id,
+                    "slots": new_pattern.slots
+                }
+        return new_recipe

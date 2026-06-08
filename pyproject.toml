@@ -31,6 +31,9 @@ dependencies = [
     "torch>=2.11.0",
     "sqlite-utils>=3.39",
     "sqlalchemy>=2.0.50",
+    "mlx>=0.31.2",
+    "mlx-lm>=0.29.1",
+    "pytest-timeout>=2.4.0",
 ]
 
 [project.optional-dependencies]

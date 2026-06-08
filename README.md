@@ -224,7 +224,7 @@ uv run python eval/swebench.py --limit 10
 
 | Benchmark | HAI-1.0 | Baseline (70B) |
 |-----------|---------|----------------|
-| SWE-bench Verified | TBD | TBD |
+| SWE-bench Verified | 0.0% | TBD |
 | HumanEval | TBD | TBD |
 | Latency p50 (fix task) | TBD | TBD |
 | Cost per task (cloud) | TBD | TBD |

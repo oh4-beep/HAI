@@ -17,8 +17,8 @@ from engine.code_utils import (
     extract_function_code,
 )
 from engine.languages import Language, is_swift_path
-from engine.inference_mac import MacInferenceConfig, mlx_available
-from engine.inference_mps import MPSInferenceConfig, mps_available
+from engine._legacy_inference_mac import MacInferenceConfig, mlx_available
+from engine._legacy_inference_mps import MPSInferenceConfig, mps_available
 from engine.router import TaskType
 
 DEFAULT_BASE_MODEL = "Qwen/Qwen2.5-Coder-3B-Instruct"

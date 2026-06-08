@@ -1,0 +1,12 @@
+[
+  {
+    "instance_id": "astropy__astropy-12907",
+    "resolved": false,
+    "error": "Extra data: line 13 column 1 (char 266)"
+  },
+  {
+    "instance_id": "astropy__astropy-14182",
+    "resolved": false,
+    "error": "Extra data: line 12 column 3 (char 266)"
+  }
+]
