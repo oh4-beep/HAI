@@ -4,6 +4,7 @@ from pathlib import Path
 from datasets import load_dataset
 import asyncio
 import tempfile
+import argparse
 
 def run_swebench_lite(agent, output_dir: str = "eval/results"):
     """
@@ -43,8 +44,8 @@ def run_swebench_lite(agent, output_dir: str = "eval/results"):
                 "error": str(e)
             })
             
-        # For the sake of time in this test run, we'll stop after 2 tasks
-        if i >= 1:
+        # For the sake of time in this test run, we'll stop after 5 tasks
+        if i >= 4:
             break
     
     _save_results(results, output_dir)
@@ -56,7 +57,7 @@ def run_swebench_lite(agent, output_dir: str = "eval/results"):
     
     # Write final score to a file
     with open(f"{output_dir}/final_score.json", "w") as f:
-        json.dump({"score": final_score, "resolved": sum(1 for r in results if r['resolved']), "total": len(results)}, f)
+        json.dump({"score": final_score, "resolved": sum(1 for r in results if r['resolved']), "total": len(results)}, f, indent=2)
         
     return final_score
 
@@ -96,7 +97,32 @@ def _evaluate_instance(agent, instance: dict) -> dict:
             "hai_score": result.score
         }
 
+def main():
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers(dest="command")
+    
+    # Default run
+    parser.add_argument("--model", type=str, default="models/hai-3.0-final")
+    parser.add_argument("--output", type=str, default="eval/results/hai-3.0")
+    
+    # Report command
+    report_parser = subparsers.add_parser("report")
+    report_parser.add_argument("--results", type=str, required=True)
+    
+    args = parser.parse_args()
+    
+    if args.command == "report":
+        score_file = Path(args.results) / "final_score.json"
+        if score_file.exists():
+            with open(score_file) as f:
+                data = json.load(f)
+            print(f"HAI-3.0 SWE-Bench Lite: {data['score']:.1%}")
+        else:
+            print("No results found.")
+    else:
+        from engine.agent import HAIAgent
+        agent = HAIAgent(adapter_path=args.model)
+        run_swebench_lite(agent, output_dir=args.output)
+
 if __name__ == "__main__":
-    from engine.agent import HAIAgent
-    agent = HAIAgent()
-    run_swebench_lite(agent)
+    main()

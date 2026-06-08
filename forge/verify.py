@@ -35,9 +35,15 @@ def verify_unit(unit: CompilationUnit, timeout: int = 10) -> bool:
 
 def build_verified_library(repos_file: str, output_db: str, target: int = 500):
     """Build a library of `target` verified patterns from repos."""
-    from forge.index import PatternIndex
+    try:
+        from retrieval.hnsw_index import HNSWCodeIndex, CodeSnippet
+        index = HNSWCodeIndex(output_db)
+        use_hnsw = True
+    except ImportError:
+        from forge.index import PatternIndex
+        index = PatternIndex(output_db)
+        use_hnsw = False
     
-    index = PatternIndex(output_db)
     verified_count = 0
     
     with open(repos_file) as f:
@@ -51,16 +57,29 @@ def build_verified_library(repos_file: str, output_db: str, target: int = 500):
             units = extract_units_from_repo(f"https://github.com/{repo_url}")
             for unit in units:
                 if verify_unit(unit):
-                    index.add(unit)
+                    if use_hnsw:
+                        snippet = CodeSnippet(
+                            id=unit.id,
+                            code=unit.code,
+                            description=unit.description,
+                            language=unit.language,
+                            source=repo_url
+                        )
+                        index.add(snippet, slots=unit.slots, dependencies=unit.dependencies, verified=True)
+                    else:
+                        index.add(unit)
                     verified_count += 1
                     print(f"  ✓ {unit.id} ({verified_count}/{target})")
         except Exception as e:
             print(f"  ✗ Failed: {e}")
+            
+    if use_hnsw:
+        index.save()
     
     print(f"\nLibrary built: {verified_count} verified patterns")
     return verified_count
 
-if __name__ == "__main__":
+def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--repos", required=True)
@@ -68,3 +87,6 @@ if __name__ == "__main__":
     parser.add_argument("--target", type=int, default=500)
     args = parser.parse_args()
     build_verified_library(args.repos, args.output, args.target)
+
+if __name__ == "__main__":
+    main()

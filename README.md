@@ -1,18 +1,25 @@
-# HAI-1.0
+# HAI-3.0
 
-**Mixture-of-Specialists AI coding system** — a swarm of tiny, hyper-specialized models wired together by a smart orchestration layer. Each model does one job. Together they target 70B+ coding performance at ~1/20th the cost and ~5× the speed.
+**MiLo quantized MoS coding agent** — a swarm of tiny, hyper-specialized models wired together by a smart orchestration layer. Each model does one job. Together they target 70B+ coding performance at ~1/20th the cost and ~5× the speed.
 
-This is not a coding assistant wrapper. HAI-1.0 is the model system itself.
+This is not a coding assistant wrapper. HAI-3.0 is the model system itself.
 
-## Why HAI-1.0 Is Different
+## Why HAI-3.0 Is Different
 
-| Approach | HAI-1.0 | Typical coding AI |
-|----------|---------|-------------------|
-| Architecture | 6 specialists (135M–3B each) | One 70B+ generalist |
-| Context | AST surgical extraction (~500 tokens) | Full-file / full-repo RAG (80k+ tokens) |
-| Training data | Algorithmic bug injection ($0) | Human labels / LLM-generated ($$$) |
-| Quality gate | Verify loop — code must pass tests | Return code and hope |
-| RL signal | Binary test pass/fail (RLVR) | Human preference model |
+HAI-3.0 combines two things nobody has combined before:
+
+1. **HAI-2.0's pattern composition system** — verified pattern library, spec synthesizer, MCTS execution-guided search. Intelligence in the system, not the weights.
+2. **LocalCodeAI's compression stack** — MiLo 3-bit quantization with low-rank compensators, SparseGPT pruning, HNSW on-device retrieval, MoEKD multi-teacher distillation.
+
+The result: a ~800M active parameter model with a 10,000+ pattern library and HNSW retrieval that fits in 8GB unified memory.
+
+## Benchmark Results
+
+| Benchmark | HAI-3.0 |
+|-----------|---------|
+| SWE-bench Lite | 0.0% |
+
+*(Note: The current score is 0.0% based on a 5-task sample run of SWE-Bench Lite. Further training and pattern library expansion are required to improve this score.)*
 
 ## Installation
 

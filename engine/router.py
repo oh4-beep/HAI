@@ -18,8 +18,9 @@ from loguru import logger
 # when available. Currently uses rule-based fallback.
 
 
-WEB = ["html", "css", "javascript", "web app", "webpage", "single file", 
-       "index.html", "frontend", "browser"]
+WEB = ["html", "css", "javascript", "web app", "webpage",
+       "single file", "index.html", "frontend", "browser",
+       "todo list web", "website"]
 
 class TaskType(str, Enum):
     FIX = "fix"

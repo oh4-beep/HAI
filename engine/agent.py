@@ -20,7 +20,6 @@ from synth.spec_model import SpecSynthesizer
 from planner.composition_model import CompositionPlanner  
 from stitcher.compose import Stitcher
 from refiner.mcts import MCTSRefiner
-from forge.index import PatternIndex
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -47,17 +46,28 @@ def set_workspace(ws: ProjectWorkspace) -> None:
     global _workspace
     _workspace = ws
 
+from engine.pipeline import MultiStagePipeline
+from retrieval.hnsw_index import HNSWCodeIndex
+
 class HAIAgent:
     """
-    Real HAI-2.0 pipeline:
+    Real HAI-3.0 pipeline:
     prompt → spec → recipe → stitch → verify → MCTS refine → done
     """
     
-    def __init__(self, model_path: str = "Qwen/Qwen2.5-Coder-1.5B-Instruct", library_db: str = "forge/library.db"):
-        print("Loading HAI-2.0...")
+    def __init__(self, model_path: str = "deepseek-ai/deepseek-coder-1.3b-instruct", adapter_path: str = "models/hai-3.0-final", library_db: str = "retrieval/library"):
+        print("Loading HAI-3.0...")
         try:
             from mlx_lm import load
-            self.model, self.tokenizer = load(model_path)
+            import os
+            from pathlib import Path
+            
+            if Path(adapter_path).exists():
+                abs_adapter_path = adapter_path
+            else:
+                abs_adapter_path = f"/Users/Hillel/Coding/AI Stuff/HAI/{adapter_path}"
+                
+            self.model, self.tokenizer = load(model_path, adapter_path=abs_adapter_path)
             self.mlx_available = True
         except ImportError:
             print("MLX not installed. Run: python download_model.py")
@@ -66,14 +76,20 @@ class HAIAgent:
             self.tokenizer = None
             
         # Ensure the library DB directory exists
-        Path(library_db).parent.mkdir(parents=True, exist_ok=True)
+        if Path(library_db).parent.exists():
+            abs_library_db = library_db
+        else:
+            abs_library_db = f"/Users/Hillel/Coding/AI Stuff/HAI/{library_db}"
+            
+        Path(abs_library_db).mkdir(parents=True, exist_ok=True)
         
-        self.index = PatternIndex(library_db)
+        self.index = HNSWCodeIndex(abs_library_db)
         self.synth = SpecSynthesizer(model=self.model, tokenizer=self.tokenizer)
         self.planner = CompositionPlanner(self.model, self.tokenizer, self.index)
         self.stitcher = Stitcher(self.index)
         self.refiner = MCTSRefiner(self.index, self.stitcher)
-        print(f"Ready. Pattern library: {self.index.count()} verified patterns")
+        self.pipeline = MultiStagePipeline(self)
+        print(f"Ready. Pattern library: {self.index.size} verified patterns")
     
     async def handle(self, task: str, workspace: str) -> AgentResult:
         if not self.mlx_available:
@@ -83,52 +99,20 @@ class HAIAgent:
                 action="create"
             )
             
-        print(f"\n[1/5] Synthesizing spec for: {task}")
-        spec = self.synth.synthesize(task)
-        print(f"      Generated {len(spec.acceptance_tests)} acceptance tests")
+        result = await self.pipeline.run(task, workspace)
         
-        print(f"\n[2/5] Planning composition...")
-        recipe = self.planner.plan(spec, task)
-        print(f"      Recipe: {len(recipe.get('files', []))} files")
-        
-        print(f"\n[3/5] Stitching code from patterns...")
-        code_files = self.stitcher.compose(recipe)
-        for path in code_files:
-            print(f"      → {path}")
-        
-        print(f"\n[4/5] Running acceptance tests...")
-        initial_score = self.refiner._evaluate(code_files, spec, workspace)
-        print(f"      Initial score: {initial_score:.1%}")
-        
-        if initial_score < 1.0:
-            print(f"\n[5/5] MCTS refinement (budget: 30s)...")
-            best_recipe, final_score = self.refiner.refine(
-                recipe, spec, workspace
-            )
-            code_files = self.stitcher.compose(best_recipe)
-            print(f"      Final score: {final_score:.1%}")
-        else:
-            final_score = initial_score
-            print(f"\n[5/5] All tests pass — no refinement needed ✓")
-        
-        # Write files to workspace
-        for path, content in code_files.items():
-            full_path = Path(workspace) / path
-            full_path.parent.mkdir(parents=True, exist_ok=True)
-            full_path.write_text(content)
-            
         file_path = None
-        if code_files:
-            file_path = Path(workspace) / list(code_files.keys())[0]
+        if result.files:
+            file_path = Path(workspace) / list(result.files.keys())[0]
         
         return AgentResult(
-            success=final_score > 0.8,
-            message=f"Successfully generated code. Final score: {final_score:.1%}",
+            success=result.success,
+            message=f"Successfully generated code. Final score: {result.score:.1%}",
             file_path=file_path,
-            code=list(code_files.values())[0] if code_files else "",
+            code=list(result.files.values())[0] if result.files else "",
             action="create",
-            files=list(code_files.keys()),
-            score=final_score,
+            files=list(result.files.keys()),
+            score=result.score,
             workspace=workspace
         )
 
@@ -136,7 +120,16 @@ async def _generate_web_app(query: str, ws: ProjectWorkspace) -> AgentResult:
     """Generate a single-file HTML/JS web app directly using the model."""
     try:
         from mlx_lm import load, generate as mlx_generate
-        model, tokenizer = load("mlx-community/Qwen2.5-Coder-1.5B-Instruct-4bit")
+        import os
+        from pathlib import Path
+        
+        # Try cwd first, then fallback to absolute path for testing
+        if Path("models/hai-3.0-final").exists():
+            adapter_path = "models/hai-3.0-final"
+        else:
+            adapter_path = "/Users/Hillel/Coding/AI Stuff/HAI/models/hai-3.0-final"
+            
+        model, tokenizer = load("deepseek-ai/deepseek-coder-1.3b-instruct", adapter_path=adapter_path)
     except ImportError:
         return AgentResult(
             success=False,

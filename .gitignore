@@ -31,3 +31,10 @@ eval/*_results.json
 
 # Temp repos from data generation
 /tmp/hai_repos_*/
+models/
+retrieval/library/
+data/distillation.jsonl
+data/train.jsonl
+data/valid.jsonl
+data/test.jsonl
+eval/results/

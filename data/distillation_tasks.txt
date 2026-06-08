@@ -1,0 +1,2 @@
+build a fast api server
+fix the null pointer exception
