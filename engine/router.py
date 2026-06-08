@@ -18,6 +18,9 @@ from loguru import logger
 # when available. Currently uses rule-based fallback.
 
 
+WEB = ["html", "css", "javascript", "web app", "webpage", "single file", 
+       "index.html", "frontend", "browser"]
+
 class TaskType(str, Enum):
     FIX = "fix"
     BUILD = "build"
@@ -25,6 +28,7 @@ class TaskType(str, Enum):
     REVIEW = "review"
     DOCWRITE = "docwrite"
     EXPLAIN = "explain"
+    WEB = "web"
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,21 @@ class RouteResult:
 # Rule-based keyword patterns (ordered by specificity — docwrite before build
 # because "add docstrings" and "write README" match both).
 _RULE_PATTERNS: list[tuple[TaskType, list[str], float]] = [
+    (
+        TaskType.WEB,
+        [
+            r"\bhtml\b",
+            r"\bcss\b",
+            r"\bjavascript\b",
+            r"\bweb app\b",
+            r"\bwebpage\b",
+            r"\bsingle file\b",
+            r"\bindex\.html\b",
+            r"\bfrontend\b",
+            r"\bbrowser\b",
+        ],
+        0.90,
+    ),
     (
         TaskType.DOCWRITE,
         [

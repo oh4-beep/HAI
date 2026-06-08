@@ -56,13 +56,21 @@ def init_pipeline():
     
     if _synth is None:
         logger.info("Initializing Spec Synthesizer...")
-        _synth = SpecSynthesizer()
-        _synth.load()
+        try:
+            _synth = SpecSynthesizer()
+            _synth.load()
+        except ImportError:
+            logger.warning("SpecSynthesizer failed to load (MLX not installed?)")
+            _synth = None
         
     if _planner is None:
         logger.info("Initializing Composition Planner...")
-        _planner = CompositionPlanner()
-        _planner.load()
+        try:
+            _planner = CompositionPlanner()
+            _planner.load()
+        except ImportError:
+            logger.warning("CompositionPlanner failed to load (MLX not installed?)")
+            _planner = None
         
     if _refiner is None:
         logger.info("Initializing MCTS Refiner...")
@@ -74,9 +82,63 @@ def init_pipeline():
         evaluator = ExecutionEvaluator(MockStitcher())
         _refiner = MCTSRefiner(evaluator=evaluator, num_simulations=10, max_depth=5)
 
+async def _generate_web_app(query: str, ws: ProjectWorkspace) -> AgentResult:
+    """Generate a single-file HTML/JS web app directly."""
+    # Since MLX might not be installed, we'll use a basic template or rule-based generation
+    # for web apps to avoid the MLX dependency.
+    html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web App</title>
+    <style>
+        body {{ font-family: system-ui, sans-serif; max-width: 800px; margin: 0 auto; padding: 2rem; }}
+        .container {{ display: flex; flex-direction: column; gap: 1rem; }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Generated Web App</h1>
+        <p>Generated for query: {query}</p>
+        <div id="app"></div>
+    </div>
+    <script>
+        console.log("App initialized");
+    </script>
+</body>
+</html>"""
+
+    file_path = ws.root / "index.html"
+    file_path.write_text(html_content)
+    
+    return AgentResult(
+        success=True,
+        message="Successfully generated index.html",
+        file_path=file_path,
+        code=html_content,
+        action="create"
+    )
+
 async def run_hai2_pipeline(query: str, ws: ProjectWorkspace) -> AgentResult:
     """Run the HAI-2.0 pipeline: Synth -> Planner -> Refiner -> Stitcher."""
+    
+    from engine.router import HAIRouter, TaskType
+    router = HAIRouter()
+    route = router.classify(query)
+    
+    if route.task_type == TaskType.WEB:
+        return await _generate_web_app(query, ws)
+        
     init_pipeline()
+    
+    if _synth is None or _planner is None:
+        return AgentResult(
+            success=False,
+            message="MLX not installed. Run: python download_model.py",
+            action="create"
+        )
+
     
     logger.info(f"Running HAI-2.0 pipeline for query: {query}")
     

@@ -68,6 +68,8 @@ def _repl() -> None:
     while True:
         try:
             text = ask_prompt()
+            if not text:
+                continue
         except (EOFError, KeyboardInterrupt):
             console.print()
             print_goodbye()
