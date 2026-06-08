@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# HAI artifacts
+.hai_cache/
+checkpoints/
+logs/
+data/train.jsonl
+data/val.jsonl
+data/test.jsonl
+data/routing_train.jsonl
+data/.generate_progress.json
+eval/*_results.json
+
+# Environment
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Temp repos from data generation
+/tmp/hai_repos_*/

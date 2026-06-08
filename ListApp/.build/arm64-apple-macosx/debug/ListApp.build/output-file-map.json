@@ -1,0 +1,12 @@
+{
+  "": {
+    "swift-dependencies": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/master.swiftdeps"
+  },
+  "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/Sources/ListApp/ListApp.swift": {
+    "dependencies": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/ListApp.d",
+    "object": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/ListApp.swift.o",
+    "swiftmodule": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/ListApp~partial.swiftmodule",
+    "swift-dependencies": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/ListApp.swiftdeps",
+    "diagnostics": "/Users/Hillel/Coding/AI Stuff/HAI/ListApp/.build/arm64-apple-macosx/debug/ListApp.build/ListApp.dia"
+  }
+}

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Run HAI from anywhere — sets HAI_PROJECT to your current folder.
+set -euo pipefail
+
+HAI_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export HAI_PROJECT="${HAI_PROJECT:-$(pwd)}"
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "error: uv not found. Install: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
+  exit 1
+fi
+
+exec uv run --directory "$HAI_ROOT" hai "$@"
