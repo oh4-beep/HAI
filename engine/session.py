@@ -33,7 +33,7 @@ def load_session(ws: ProjectWorkspace) -> ProjectSession:
         return ProjectSession()
 
 
-def save_session(ws: ProjectWorkspace, file_path: str, lang: str) -> None:
+def save_session(ws: ProjectWorkspace, file_path: str | Path, lang: str) -> None:
     ws.hai_dir.mkdir(parents=True, exist_ok=True)
-    data = {"last_file": file_path, "last_lang": lang}
+    data = {"last_file": str(file_path), "last_lang": lang}
     _session_path(ws).write_text(json.dumps(data, indent=2), encoding="utf-8")
