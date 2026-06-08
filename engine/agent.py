@@ -19,7 +19,7 @@ from engine.workspace import ProjectWorkspace, sanitize_path
 # Import the new HAI-2.0 pipeline components
 from synth.model import SpecSynthesizer
 from planner.model import CompositionPlanner
-from stitcher.compose import compose_recipe
+from stitcher.compose import compose
 from stitcher.schema import Recipe, RecipeStep
 from refiner.mcts import MCTSRefiner
 from refiner.evaluator import ExecutionEvaluator
@@ -133,7 +133,7 @@ async def run_hai2_pipeline(query: str, ws: ProjectWorkspace) -> AgentResult:
     try:
         # Use the existing stitcher
         output_dir = ws.root
-        compose_recipe(recipe, str(output_dir))
+        compose(recipe, str(output_dir))
         
         return AgentResult(
             success=True,

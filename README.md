@@ -14,6 +14,21 @@ This is not a coding assistant wrapper. HAI-1.0 is the model system itself.
 | Quality gate | Verify loop — code must pass tests | Return code and hope |
 | RL signal | Binary test pass/fail (RLVR) | Human preference model |
 
+## Installation
+
+The easiest way to install HAI globally is using `uv tool install`:
+
+```bash
+# Install uv if you haven't already
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Install HAI globally
+uv tool install .
+
+# Now you can use the `hai` command from anywhere!
+hai --open "/path/to/your/project"
+```
+
 ## Quick Start (macOS — Apple Silicon)
 
 HAI runs fully on Mac with **real AI inference** — no Linux or NVIDIA GPU needed.
@@ -36,12 +51,12 @@ export HAI_FIXER_CHECKPOINT="$(pwd)/checkpoints/hai-fixer-sft"
 export HAI_ROUTER_CHECKPOINT="$(pwd)/checkpoints/hai-router"
 
 # Fix a real bug (AI generates fix, runs tests, retries if needed)
-uv run hai fix main.py "returns wrong tax rate" --repo .
+hai fix main.py "returns wrong tax rate" --repo .
 
 # Classify, build, review
-uv run hai route "add rate limiting to the API"
-uv run hai build utils.py "add a clamp function" --repo .
-uv run hai serve --port 8000
+hai route "add rate limiting to the API"
+hai build utils.py "add a clamp function" --repo .
+hai serve --port 8000
 ```
 
 ### Mac training (already run if you used run_all_mac.sh)
@@ -66,13 +81,13 @@ uv sync --extra gpu
 cp .env.example .env
 
 # Classify a request (no GPU needed)
-uv run hai route "fix the null pointer in parse_config"
+hai route "fix the null pointer in parse_config"
 
 # Fix a bug end-to-end (stub mode — no vLLM required)
-uv run hai fix main.py "the function crashes on empty input" --repo .
+hai fix main.py "the function crashes on empty input" --repo .
 
 # Start API server
-uv run hai serve --port 8000
+hai serve --port 8000
 
 # Run the orchestrator demo directly
 uv run python engine/orchestrator.py

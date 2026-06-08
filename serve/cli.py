@@ -65,11 +65,6 @@ def _repl() -> None:
 
     print_welcome(ws.root)
 
-    from engine.agent import get_pool
-
-    with working_spinner("Loading model"):
-        get_pool().prewarm()
-
     while True:
         try:
             text = ask_prompt()
@@ -95,8 +90,33 @@ def _repl() -> None:
 def main(
     ctx: typer.Context,
     prompt: Annotated[Optional[list[str]], typer.Argument(help="Tell HAI what to do")] = None,
+    open_path: Annotated[Optional[Path], typer.Option("--open", help="Open a project folder and start REPL")] = None,
 ) -> None:
     _setup_env()
+
+    if open_path:
+        path = sanitize_path(open_path)
+        if str(open_path) in (".", "./"):
+            path = Path.cwd().resolve()
+        ws = ProjectWorkspace.open(path)
+        set_workspace(ws)
+        os.environ["HAI_PROJECT"] = str(ws.root)
+        print_open_success(ws.root)
+        
+        if ctx.invoked_subcommand is not None:
+            return
+            
+        if prompt:
+            text = " ".join(prompt)
+            with agent_progress():
+                result = _run_async(handle(text))
+            print_result(result)
+            if not result.success:
+                raise typer.Exit(code=1)
+            return
+
+        _repl()
+        return
 
     if ctx.invoked_subcommand is not None:
         return
