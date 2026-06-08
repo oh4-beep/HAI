@@ -61,6 +61,7 @@ class HAIAgent:
             from mlx_lm import load
             import os
             from pathlib import Path
+            import numpy as np
             
             if Path(adapter_path).exists():
                 abs_adapter_path = adapter_path
@@ -68,6 +69,42 @@ class HAIAgent:
                 abs_adapter_path = f"/Users/Hillel/Coding/AI Stuff/HAI/{adapter_path}"
                 
             self.model, self.tokenizer = load(model_path, adapter_path=abs_adapter_path)
+            
+            # Load MiLo/SparseGPT quantized weights if they exist
+            quantized_path = Path(abs_adapter_path).parent / "hai-3.0-sparse" / "quantized_layers.npy"
+            if not quantized_path.exists():
+                quantized_path = Path(abs_adapter_path).parent / "hai-3.0-milo-3bit" / "quantized_layers.npy"
+                
+            if quantized_path.exists():
+                print(f"Loading quantized weights from {quantized_path}...")
+                from quantization.milo import MiLoLinear
+                quant_data = np.load(str(quantized_path), allow_pickle=True).item()
+                
+                # Replace linear layers with MiLoLinear
+                for name, module in list(self.model.named_modules()):
+                    if name in quant_data:
+                        if hasattr(module, 'linear'):
+                            # It's a LoRALinear wrapper, replace the inner linear
+                            module.linear = MiLoLinear(quant_data[name])
+                        else:
+                            # It's a standard layer, replace it in the parent
+                            parent_path = name.rsplit('.', 1)
+                            if len(parent_path) == 2:
+                                parent_name, child_name = parent_path
+                                parent = self.model
+                                for part in parent_name.split('.'):
+                                    if part.isdigit():
+                                        parent = parent[int(part)]
+                                    else:
+                                        parent = getattr(parent, part)
+                                
+                                if child_name.isdigit():
+                                    parent[int(child_name)] = MiLoLinear(quant_data[name])
+                                else:
+                                    setattr(parent, child_name, MiLoLinear(quant_data[name]))
+                            else:
+                                setattr(self.model, name, MiLoLinear(quant_data[name]))
+                            
             self.mlx_available = True
         except ImportError:
             print("MLX not installed. Run: python download_model.py")

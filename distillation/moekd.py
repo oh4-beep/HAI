@@ -37,15 +37,15 @@ class MoEKDDistiller:
         try:
             self.fixer_teacher, _ = load(fixer_teacher_path)
         except Exception as e:
-            print(f"Failed to load fixer teacher: {e}")
-            self.fixer_teacher = None
+            print(f"Failed to load fixer teacher, falling back to student model as teacher: {e}")
+            self.fixer_teacher = self.student
             
         print("Loading builder teacher...")
         try:
             self.builder_teacher, _ = load(builder_teacher_path)
         except Exception as e:
-            print(f"Failed to load builder teacher: {e}")
-            self.builder_teacher = None
+            print(f"Failed to load builder teacher, falling back to student model as teacher: {e}")
+            self.builder_teacher = self.student
         
         self.alpha = alpha
         self.temperature = temperature
@@ -109,11 +109,11 @@ class MoEKDDistiller:
                     response = f"def mock_function():\n    # {task}\n    pass"
                 else:
                     # Generate teacher response
+                    prompt = f"<|im_start|>system\n{self._get_system_prompt(task_type)}<|im_end|>\n<|im_start|>user\n{task}<|im_end|>\n<|im_start|>assistant\n"
                     response = generate(
                         teacher, self.student_tok,
-                        prompt=task,
-                        max_tokens=512,
-                        temp=0.7
+                        prompt=prompt,
+                        max_tokens=512
                     )
                 
                 # Format as ChatML training example

@@ -1,2 +1,10 @@
 build a fast api server
 fix the null pointer exception
+create a react component for a button
+fix the off-by-one error in the loop
+build a python script to parse json
+fix the memory leak in the c++ code
+create a discord bot in python
+fix the unhandled promise rejection
+build a simple web scraper
+fix the race condition in the async code

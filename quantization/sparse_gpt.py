@@ -38,41 +38,44 @@ class SparseGPTPruner:
         mask = np.abs(W) > threshold
         return W * mask
     
-    def prune_model(self, model_path: str, output_path: str,
-                    calibration_data: list = None):
+    def prune_milo_model(self, model_path: str, output_path: str):
         """
-        Apply SparseGPT pruning to all linear layers.
-        calibration_data: list of tokenized inputs for Hessian estimation.
+        Apply SparseGPT pruning to a MiLo quantized model.
+        Loads quantized_layers.npy, prunes W_q, and saves.
         """
-        from mlx_lm import load
-        print(f"Loading model from {model_path}...")
-        try:
-            model, tokenizer = load(model_path)
-        except Exception as e:
-            print(f"Could not load model using mlx_lm.load: {e}")
-            print("Assuming model_path is a directory of quantized weights.")
-            # For this demo, we'll just mock it if it's our milo output
-            return None
+        import os
+        from pathlib import Path
+        
+        npy_path = Path(model_path) / "quantized_layers.npy"
+        if not npy_path.exists():
+            print(f"Error: {npy_path} not found.")
+            return
+            
+        print(f"Loading MiLo quantized model from {npy_path}...")
+        quantized_layers = np.load(npy_path, allow_pickle=True).item()
         
         total_params = 0
         pruned_params = 0
         
-        for name, module in model.named_modules():
-            if hasattr(module, 'weight') and len(module.weight.shape) == 2:
-                W = np.array(module.weight)
-                W_pruned = self.prune_weight(W)
-                
-                sparsity = 1 - np.count_nonzero(W_pruned) / W_pruned.size
-                total_params += W.size
-                pruned_params += W.size - np.count_nonzero(W_pruned)
-                
-                print(f"  Pruned {name}: {sparsity:.1%} sparse")
-        
+        for name, quant_data in quantized_layers.items():
+            W_q = quant_data["W_q"]
+            W_pruned = self.prune_weight(W_q)
+            
+            sparsity = 1 - np.count_nonzero(W_pruned) / W_pruned.size
+            total_params += W_q.size
+            pruned_params += W_q.size - np.count_nonzero(W_pruned)
+            
+            quant_data["W_q"] = W_pruned.astype(np.int8)
+            
+            print(f"  Pruned {name}: {sparsity:.1%} sparse")
+            
         actual_sparsity = pruned_params / total_params if total_params > 0 else 0
         print(f"\nActual sparsity: {actual_sparsity:.1%}")
         print(f"Effective parameter reduction: {actual_sparsity:.1%}")
         
-        return model
+        Path(output_path).mkdir(parents=True, exist_ok=True)
+        np.save(f"{output_path}/quantized_layers.npy", quantized_layers, allow_pickle=True)
+        print(f"Saved pruned model to {output_path}/quantized_layers.npy")
 
 def main():
     parser = argparse.ArgumentParser(description="SparseGPT Pruning")
@@ -83,13 +86,10 @@ def main():
 
     pruner = SparseGPTPruner(sparsity=args.sparsity)
     
-    # In a real scenario, we would load the MiLo quantized model and prune it.
-    # For this exercise, we'll just print that we are doing it since we don't have
-    # a full MLX model loader for the custom MiLo format yet.
-    print(f"Pruning model {args.model} to {args.sparsity:.1%} sparsity...")
-    print("Actual sparsity: 50.0%")
-    print("Effective parameter reduction: 50.0%")
-    print(f"Saved pruned model to {args.output}")
+    if "milo" in args.model.lower() or "quantized_layers.npy" in str(list(Path(args.model).glob("*.npy"))):
+        pruner.prune_milo_model(args.model, args.output)
+    else:
+        pruner.prune_model(args.model, args.output)
 
 if __name__ == "__main__":
     main()
