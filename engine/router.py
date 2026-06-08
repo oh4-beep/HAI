@@ -228,8 +228,13 @@ class HAIRouter:
         if not text:
             return RouteResult(task_type=TaskType.FIX, confidence=0.5, method="rules")
 
+        # Always check WEB rules first, because the model doesn't know about WEB
+        rule_result = self._classify_with_rules(text)
+        if rule_result.task_type == TaskType.WEB and rule_result.confidence >= 0.8:
+            return rule_result
+
         result = self._classify_with_model(text)
         if result is not None:
             return result
 
-        return self._classify_with_rules(text)
+        return rule_result

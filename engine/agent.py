@@ -133,30 +133,43 @@ class HAIAgent:
         )
 
 async def _generate_web_app(query: str, ws: ProjectWorkspace) -> AgentResult:
-    """Generate a single-file HTML/JS web app directly."""
-    html_content = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web App</title>
-    <style>
-        body {{ font-family: system-ui, sans-serif; max-width: 800px; margin: 0 auto; padding: 2rem; }}
-        .container {{ display: flex; flex-direction: column; gap: 1rem; }}
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Generated Web App</h1>
-        <p>Generated for query: {query}</p>
-        <div id="app"></div>
-    </div>
-    <script>
-        console.log("App initialized");
-    </script>
-</body>
-</html>"""
+    """Generate a single-file HTML/JS web app directly using the model."""
+    try:
+        from mlx_lm import load, generate as mlx_generate
+        model, tokenizer = load("mlx-community/Qwen2.5-Coder-1.5B-Instruct-4bit")
+    except ImportError:
+        return AgentResult(
+            success=False,
+            message="MLX not installed. Run: python download_model.py",
+            action="create"
+        )
+        
+    prompt = f"""<|im_start|>system
+You are an expert frontend developer. Create a single-file HTML web app that satisfies the user's request.
+Include all CSS within <style> tags and all JavaScript within <script> tags.
+Do not use external frameworks like React or Vue unless requested, stick to vanilla HTML/CSS/JS.
+Output ONLY the raw HTML code, starting with <!DOCTYPE html>. Do not use markdown code blocks.<|im_end|>
+<|im_start|>user
+{query}<|im_end|>
+<|im_start|>assistant
+<!DOCTYPE html>"""
 
+    print(f"\nGenerating single-file web app for: {query}")
+    output = mlx_generate(
+        model, tokenizer,
+        prompt=prompt,
+        max_tokens=4096
+    )
+    
+    html_content = "<!DOCTYPE html>" + output
+    
+    # Clean up markdown code blocks if the model still outputs them
+    if html_content.endswith("```"):
+        html_content = html_content[:-3]
+    if html_content.endswith("<|im_end|>"):
+        html_content = html_content[:-10]
+    html_content = html_content.strip()
+    
     file_path = ws.root / "index.html"
     file_path.write_text(html_content)
     
